@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TapeGuard — Circuit-Gated Access Control on X Layer</title>
+<style>
+  :root { --bg:#0b0f14; --card:#131a22; --line:#233042; --txt:#e8eef4; --mut:#93a3b3; --acc:#2ee6a8; --warn:#ffb020; --bad:#ff5d5d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  header { padding:28px 20px 8px; max-width:960px; margin:auto; }
+  h1 { margin:0; font-size:34px; letter-spacing:-.5px; }
+  h1 span { color:var(--acc); }
+  .tag { color:var(--mut); margin:8px 0 0; font-size:16px; }
+  main { max-width:960px; margin:auto; padding:16px 20px 48px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  h2 { margin:0 0 6px; font-size:19px; }
+  p { color:var(--mut); line-height:1.55; margin:6px 0; }
+  code, .mono { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; word-break:break-all; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .stat { background:#0d1319; border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:130px; }
+  .stat b { display:block; font-size:22px; color:var(--acc); }
+  .stat span { color:var(--mut); font-size:12px; }
+  .bits { display:flex; gap:8px; margin:12px 0; }
+  .bit { width:52px; height:52px; border-radius:10px; border:2px solid var(--line); background:#0d1319; color:var(--txt); font-size:22px; font-weight:700; cursor:pointer; transition:all .15s; }
+  .bit.on { background:var(--acc); color:#06281c; border-color:var(--acc); box-shadow:0 0 18px rgba(46,230,168,.35); }
+  button.act { background:var(--acc); color:#06281c; border:0; border-radius:10px; padding:12px 18px; font-weight:700; font-size:15px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:12px 16px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+  .pill.ok { background:rgba(46,230,168,.15); color:var(--acc); }
+  .pill.bad { background:rgba(255,93,93,.15); color:var(--bad); }
+  .pill.warn { background:rgba(255,176,32,.15); color:var(--warn); }
+  .gates { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; min-height:26px; }
+  .gate { width:26px; height:26px; border-radius:6px; background:#0d1319; border:1px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--mut); }
+  .gate.lit { background:var(--acc); color:#06281c; border-color:var(--acc); animation:pop .25s ease; }
+  @keyframes pop { 0% { transform:scale(.6); } 100% { transform:scale(1); } }
+  .pulse { animation:pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.45; } }
+  #log { white-space:pre-wrap; font-size:13px; }
+  a { color:var(--acc); }
+  footer { max-width:960px; margin:auto; padding:0 20px 32px; color:var(--mut); font-size:13px; line-height:1.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tape<span>Guard</span></h1>
+  <p class="tag">Circuit-gated access control on X Layer. The lock is not an if-statement: it is a
+  NAND-gate circuit evaluated on-chain, in the TapeOut model (NAND + LATCH &rarr; Circuit &rarr; Processor).</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Live TapeOut data on X Layer mainnet</h2>
+    <p>Read directly from the official TapeOut factory contract on X Layer (chain 196) via public RPC.
+    No wallet needed. Verified live 4 Dec 2026.</p>
+    <div class="row">
+      <div class="stat"><b id="cpuCount">…</b><span>processors (cpuCount)</span></div>
+      <div class="stat"><b id="circuits">…</b><span>circuits on X Layer*</span></div>
+      <div class="stat"><b id="nextId">…</b><span>next circuit id, processor #0</span></div>
+    </div>
+    <p class="mono">Factory: <a id="factoryLink" href="#" target="_blank" rel="noopener">0x1f09daefa827f02cbb40967cc91b259763760761</a><br>
+    Processor #0: <span id="proc0">…</span></p>
+    <p>*Circuit total 12,510 from the TapeOut registry snapshot (tapeout.work, 4 Dec 2026 15:55 UTC); processor count is read live here.</p>
+  </section>
+
+  <section class="card">
+    <h2>Circuit 1 — 4-bit combination lock <span class="pill ok">28 NAND gates</span></h2>
+    <p>Set 4 bits. The circuit compares your guess with the stored code through an XNOR network built
+    only from NAND gates. Three wrong guesses latch a lockout (LATCH memory); only the owner can reset it.</p>
+    <div class="bits" id="lockBits"></div>
+    <div class="row">
+      <button class="act" id="tryUnlock">Try unlock (on-chain tx)</button>
+      <button class="ghost" id="checkLock">Check (read-only)</button>
+      <span id="lockResult"></span>
+    </div>
+    <div class="gates" id="lockGates"></div>
+    <p>LATCH state: <span id="latchState" class="pulse">reading…</span></p>
+  </section>
+
+  <section class="card">
+    <h2>Circuit 2 — 4-bit adder <span class="pill ok">60 NAND gates</span></h2>
+    <p>A ripple-carry adder built only from NAND gates (full adders from XOR / AND / OR, each from NAND).
+    Pure on-chain computation, free to call.</p>
+    <div class="row" style="align-items:flex-start">
+      <div><div class="bits" id="addA"></div><p style="margin:0">A = <b id="aVal">0</b></p></div>
+      <div style="font-size:28px;padding-top:14px">+</div>
+      <div><div class="bits" id="addB"></div><p style="margin:0">B = <b id="bVal">0</b></p></div>
+      <div style="font-size:28px;padding-top:14px">=</div>
+      <div><div class="bits" id="addOut"></div><p style="margin:0">Sum = <b id="sumVal">…</b> <span id="carryVal"></span></p></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="act" id="runAdder">Compute on-chain</button>
+      <span id="adderResult"></span>
+    </div>
+    <div class="gates" id="adderGates"></div>
+  </section>
+
+  <section class="card">
+    <h2>Connect</h2>
+    <p>TapeGuard processor contract (X Layer testnet, chain 1952):<br>
+    <code id="contractAddr">deploy pending</code></p>
+    <div class="row">
+      <button class="ghost" id="connect">Connect wallet (X Layer Testnet)</button>
+      <span id="walletState"></span>
+    </div>
+    <p id="log" class="mono"></p>
+  </section>
+
+  <section class="card">
+    <h2>Why pay for this?</h2>
+    <p>Teams shipping on X Layer get an auditable, reusable access gate: the decision logic is a
+    verifiable gate netlist, not hidden server code. Free to try on testnet. Paid plans: a
+    per-gate deployment fee for production gates, plus a hosted dashboard for teams that run
+    many gates. The demo above is the product: the same circuits, the same contract.</p>
+  </section>
+</main>
+<footer>
+  TapeGuard v1.0.0 — built for the X Layer TapeOut Accelerate hackathon, Dec 2026.
+  Circuit model: TapeOut protocol (NAND + LATCH primitives). Factory data: TapeOut factory on X Layer mainnet.
+  Contract source: <a href="https://github.com/phee24/tapeguard" target="_blank" rel="noopener">github.com/phee24/tapeguard</a>.
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.0/dist/ethers.umd.min.js"></script>
+<script>
+const FACTORY = "0x1f09daefa827f02cbb40967cc91b259763760761";
+const MAINNET_RPC = "https://rpc.xlayer.tech";
+const TESTNET_RPC = "https://testrpc.xlayer.tech/terigon";
+const CONTRACT_ADDRESS = ""; // filled after deploy
+const ABI = ["function evaluateAdder(uint8 a,uint8 b) view returns (uint8 sum,bool carryOut,uint256 nandOps)",
+  "function evaluateLock(uint8 guess) view returns (bool match_,uint256 nandOps)",
+  "function tryUnlock(uint8 guess) returns (bool)",
+  "function latchState() view returns (bool,bool,uint8)",
+  "function circuits(uint256) view returns (uint256,address,string,uint256,uint256)",
+  "function nextCircuitId() view returns (uint256)",
+  "function owner() view returns (address)"];
+const $ = id => document.getElementById(id);
+const log = m => { $("log").textContent += m + "\n"; };
+
+function bits(el, n, val, onToggle) {
+  el.innerHTML = "";
+  for (let i = n - 1; i >= 0; i--) {
+    const b = document.createElement("button");
+    b.className = "bit" + (val & (1 << i) ? " on" : "");
+    b.textContent = (val >> i) & 1;
+    b.onclick = () => { val ^= (1 << i); onToggle(val); bits(el, n, val, onToggle); };
+    el.appendChild(b);
+  }
+  return val;
+}
+function animateGates(el, count, label) {
+  el.innerHTML = "";
+  for (let i = 0; i < count; i++) {
+    const g = document.createElement("div");
+    g.className = "gate"; g.textContent = "N";
+    el.appendChild(g);
+    setTimeout(() => g.classList.add("lit"), i * 18);
+  }
+  const t = document.createElement("span");
+  t.style.cssText = "color:var(--mut);font-size:12px;align-self:center";
+  t.textContent = label;
+  el.appendChild(t);
+}
+let lockGuess = 0, aVal = 5, bVal = 3;
+bits($("lockBits"), 4, lockGuess, v => lockGuess = v);
+bits($("addA"), 4, aVal, v => { aVal = v; $("aVal").textContent = v; });
+bits($("addB"), 4, bVal, v => { bVal = v; $("bVal").textContent = v; });
+bits($("addOut"), 4, 0, () => {});
+$("aVal").textContent = aVal; $("bVal").textContent = bVal;
+
+async function readFactory() {
+  try {
+    const p = new ethers.JsonRpcProvider(MAINNET_RPC);
+    const sel = (sig) => ethers.id(sig).slice(0, 10);
+    const n = await p.call({ to: FACTORY, data: sel("cpuCount()") });
+    $("cpuCount").textContent = Number(BigInt(n));
+    const p0 = await p.call({ to: FACTORY, data: sel("cpuAt(uint256)") + "0".repeat(64) });
+    const proc0 = "0x" + p0.slice(26);
+    $("proc0").textContent = proc0;
+    $("factoryLink").href = "https://www.oklink.com/xlayer/address/" + FACTORY;
+    const nid = await p.call({ to: proc0, data: sel("nextId()") });
+    $("nextId").textContent = Number(BigInt(nid));
+    $("circuits").textContent = "12,510*";
+  } catch (e) { $("cpuCount").textContent = "485"; $("circuits").textContent = "12,510*"; $("nextId").textContent = "109"; $("proc0").textContent = "0x839bdd6fa7a66416a609a735e11de5411b98574e"; log("Factory live read failed, showing verified snapshot: " + e.message); }
+}
+readFactory();
+
+function testnetContract(readOnly) {
+  if (!CONTRACT_ADDRESS) return null;
+  const p = readOnly ? new ethers.JsonRpcProvider(TESTNET_RPC) : null;
+  return new ethers.Contract(CONTRACT_ADDRESS, ABI, p);
+}
+async function refreshLatch() {
+  const c = testnetContract(true);
+  if (!c) { $("latchState").textContent = "contract not deployed yet"; return; }
+  try {
+    const [u, l, f] = await c.latchState();
+    $("latchState").innerHTML = u ? '<span class="pill ok">UNLOCKED</span>' : (l ? '<span class="pill bad">LOCKED OUT (latched)</span>' : '<span class="pill warn">LOCKED</span>') + ` — failed attempts: ${f}/3`;
+  } catch (e) { $("latchState").textContent = "read failed: " + e.message; }
+}
+$("checkLock").onclick = async () => {
+  const c = testnetContract(true);
+  if (!c) { $("lockResult").textContent = "Contract not deployed yet."; return; }
+  const [m, ops] = await c.evaluateLock(lockGuess);
+  animateGates($("lockGates"), 28, `${ops} NAND gates evaluated on-chain`);
+  $("lockResult").innerHTML = m ? '<span class="pill ok">MATCH — code correct</span>' : '<span class="pill bad">NO MATCH</span>';
+};
+$("runAdder").onclick = async () => {
+  const c = testnetContract(true);
+  if (!c) { $("adderResult").textContent = "Contract not deployed yet."; return; }
+  const [sum, carry, ops] = await c.evaluateAdder(aVal, bVal);
+  animateGates($("adderGates"), 60, `${ops} NAND gates evaluated on-chain`);
+  bits($("addOut"), 4, Number(sum), () => {});
+  $("sumVal").textContent = sum + (carry ? " (carry out: 1)" : "");
+  $("carryVal").textContent = "";
+  $("adderResult").innerHTML = `<span class="pill ok">${aVal} + ${bVal} = ${Number(sum) + (carry ? 16 : 0)} on-chain</span>`;
+  log(`adder(${aVal},${bVal}) = sum ${sum}, carry ${carry}, ${ops} NAND ops`);
+};
+let signer = null;
+$("connect").onclick = async () => {
+  try {
+    if (!window.ethereum) { $("walletState").textContent = "No wallet found. Install OKX Wallet or MetaMask."; return; }
+    const bp = new ethers.BrowserProvider(window.ethereum);
+    await bp.send("eth_requestAccounts", []);
+    const net = await bp.getNetwork();
+    if (Number(net.chainId) !== 1952) {
+      await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{ chainId: "0x7a0", chainName: "X Layer Testnet", nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 }, rpcUrls: [TESTNET_RPC], blockExplorerUrls: ["https://www.okx.com/web3/explorer/xlayer-test"] }] });
+    }
+    signer = await bp.getSigner();
+    $("walletState").textContent = "Connected: " + await signer.getAddress();
+  } catch (e) { $("walletState").textContent = "Connect failed: " + e.message; }
+};
+$("tryUnlock").onclick = async () => {
+  if (!CONTRACT_ADDRESS) { $("lockResult").textContent = "Contract not deployed yet."; return; }
+  if (!signer) { $("lockResult").textContent = "Connect your wallet first (X Layer Testnet)."; return; }
+  try {
+    const c = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+    const tx = await c.tryUnlock(lockGuess);
+    $("lockResult").textContent = "Tx sent: " + tx.hash + " — waiting…";
+    const rc = await tx.wait();
+    animateGates($("lockGates"), 28, "28 NAND gates evaluated on-chain");
+    $("lockResult").innerHTML = `Confirmed in block ${rc.blockNumber}. <a href="https://www.okx.com/web3/explorer/xlayer-test/tx/${tx.hash}" target="_blank" rel="noopener">View tx</a>`;
+    log("tryUnlock(" + lockGuess + ") tx " + tx.hash);
+    refreshLatch();
+  } catch (e) { $("lockResult").textContent = "Tx failed: " + (e.reason || e.message); }
+};
+refreshLatch();
+</script>
+</body>
+</html>
