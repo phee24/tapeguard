@@ -98,7 +98,7 @@
   <section class="card">
     <h2>Connect</h2>
     <p>TapeGuard processor contract (X Layer testnet, chain 1952):<br>
-    <code id="contractAddr">deploy pending</code></p>
+    <code id="contractAddr"><a href="https://www.okx.com/web3/explorer/xlayer-test/address/0xaFb235c69E2300A3a1Fff823860a038ad31529A6" target="_blank" rel="noopener">0xaFb235c69E2300A3a1Fff823860a038ad31529A6</a></code></p>
     <div class="row">
       <button class="ghost" id="connect">Connect wallet (X Layer Testnet)</button>
       <span id="walletState"></span>
@@ -124,7 +124,7 @@
 const FACTORY = "0x1f09daefa827f02cbb40967cc91b259763760761";
 const MAINNET_RPC = "https://rpc.xlayer.tech";
 const TESTNET_RPC = "https://testrpc.xlayer.tech/terigon";
-const CONTRACT_ADDRESS = ""; // filled after deploy
+const CONTRACT_ADDRESS = "0xaFb235c69E2300A3a1Fff823860a038ad31529A6"; // deployed 5 Des 2026, tx 0xc281c1fe0007c4eccf4ec8aac5e454f2f922dd24de94e75dd368afa789ef2e8b
 const ABI = ["function evaluateAdder(uint8 a,uint8 b) view returns (uint8 sum,bool carryOut,uint256 nandOps)",
   "function evaluateLock(uint8 guess) view returns (bool match_,uint256 nandOps)",
   "function tryUnlock(uint8 guess) returns (bool)",
